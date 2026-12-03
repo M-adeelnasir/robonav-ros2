@@ -8,6 +8,9 @@ from turtlesim.msg import Pose
 from std_srvs.srv import Trigger
 from rclpy.parameter import Parameter
 
+from std_srvs.srv import Empty
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+
 import math
 from rcl_interfaces.msg import SetParametersResult
 from robonav_interfaces.msg import RobotStatus
@@ -59,6 +62,20 @@ class RobotController(Node):
             Trigger,
             '/stop_robot',
             self.stop_robot_callback
+        )
+        
+        self.reset_client_group = MutuallyExclusiveCallbackGroup()
+
+        self.reset_client = self.create_client(
+            Empty,
+            '/reset',
+            callback_group=self.reset_client_group
+        )
+        
+        self.reset_service = self.create_service(
+            Trigger,
+            '/reset_robot',
+            self.reset_robot_callback
         )
         
         self.status_publisher = self.create_publisher(
@@ -359,6 +376,76 @@ class RobotController(Node):
 
         return response
 
+
+
+    async def reset_robot_callback(self, request, response):
+
+        # Step 1: Disable navigation
+        results = self.set_parameters([
+            Parameter(
+                'enabled',
+                Parameter.Type.BOOL,
+                False
+            )
+        ])
+
+        if not results[0].successful:
+
+            response.success = False
+            response.message = results[0].reason
+
+            return response
+
+        # Step 2: Clear navigation state
+        self.goal_reached = False
+
+        # Step 3: Stop robot movement
+        self.velocity_publisher.publish(Twist())
+
+        # Step 4: Check simulator service availability
+        if not self.reset_client.service_is_ready():
+
+            response.success = False
+            response.message = (
+                'Turtlesim reset service is unavailable'
+            )
+
+            return response
+
+        # Step 5: Create reset request
+        reset_request = Empty.Request()
+
+        try:
+
+            # Step 6: Send asynchronous request
+            future = self.reset_client.call_async(
+                reset_request
+            )
+
+            # Step 7: Wait for service completion
+            await future
+
+        except Exception as error:
+
+            response.success = False
+            response.message = f'Reset failed: {error}'
+
+            return response
+
+        # Step 8: Clear stored robot position
+        self.current_pose = None
+
+        # Step 9: Return successful response
+        response.success = True
+        response.message = (
+            'Robot reset successfully'
+        )
+
+        self.get_logger().info(
+            'Robot reset successfully'
+        )
+
+        return response
 
 
 def main(args=None):

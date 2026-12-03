@@ -40,6 +40,8 @@ def calculate_navigation(
     angle_error = normalize_angle(
         target_angle - current_theta
     )
+    
+    # 
 
     # Calculate angular velocity
     angular_velocity = angular_gain * angle_error

@@ -5,6 +5,9 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from turtlesim.msg import Pose
 
+from std_srvs.srv import Trigger
+from rclpy.parameter import Parameter
+
 import math
 from rcl_interfaces.msg import SetParametersResult
 from robonav_interfaces.msg import RobotStatus
@@ -51,6 +54,11 @@ class RobotController(Node):
             GetRobotStatus,
             '/get_robot_status',
             self.get_robot_status_callback
+        )
+        self.stop_service = self.create_service(
+            Trigger,
+            '/stop_robot',
+            self.stop_robot_callback
         )
         
         self.status_publisher = self.create_publisher(
@@ -160,7 +168,6 @@ class RobotController(Node):
         self.velocity_publisher.publish(message)
 
     
-    
 
     def parameter_callback(self, parameters):
 
@@ -198,7 +205,6 @@ class RobotController(Node):
         return SetParametersResult(
             successful=True
         )
-
 
 
 
@@ -309,6 +315,49 @@ class RobotController(Node):
 
         return response
 
+
+
+    def stop_robot_callback(self, request, response):
+
+        # Disable navigation programmatically
+        results = self.set_parameters([
+            Parameter(
+                'enabled',
+                Parameter.Type.BOOL,
+                False
+            )
+        ])
+
+        # Check whether the update was accepted
+        if not results[0].successful:
+
+            response.success = False
+            response.message = results[0].reason
+
+            return response
+
+        # Clear navigation completion state
+        self.goal_reached = False
+
+        # Immediately publish zero velocity
+        stop_message = Twist()
+
+        self.velocity_publisher.publish(
+            stop_message
+        )
+
+        # Construct service response
+        response.success = True
+
+        response.message = (
+            'Robot navigation stopped successfully'
+        )
+
+        self.get_logger().info(
+            'Stop robot service called'
+        )
+
+        return response
 
 
 

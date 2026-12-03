@@ -11,6 +11,8 @@ from robonav_interfaces.msg import RobotStatus
 
 from robonav_control.navigation import calculate_navigation
 
+from robonav_interfaces.srv import GetRobotStatus
+
 
 class RobotController(Node):
 
@@ -43,6 +45,13 @@ class RobotController(Node):
         self.current_pose = None
         
         self.goal_reached = False
+        
+        
+        self.status_service = self.create_service(
+            GetRobotStatus,
+            '/get_robot_status',
+            self.get_robot_status_callback
+        )
         
         self.status_publisher = self.create_publisher(
              RobotStatus,
@@ -192,21 +201,20 @@ class RobotController(Node):
 
 
 
-    def publish_status(self):
+
+    def build_robot_status(self):
 
         if self.current_pose is None:
-            return
+            return None
 
         message = RobotStatus()
 
         message.robot_name = 'turtle1'
 
-        # Current robot position
         message.x = float(self.current_pose.x)
         message.y = float(self.current_pose.y)
         message.theta = float(self.current_pose.theta)
 
-        # Actual robot velocities
         message.linear_velocity = float(
             self.current_pose.linear_velocity
         )
@@ -215,29 +223,92 @@ class RobotController(Node):
             self.current_pose.angular_velocity
         )
 
-        # Read current configuration
         message.enabled = self.get_parameter(
             'enabled'
         ).value
 
-        # Determine robot state
         if not message.enabled:
+
             message.status = 'DISABLED'
 
         elif self.goal_reached:
+
             message.status = 'GOAL_REACHED'
 
         elif (
             abs(message.linear_velocity) > 0.01
             or abs(message.angular_velocity) > 0.01
         ):
+
             message.status = 'MOVING'
 
         else:
+
             message.status = 'IDLE'
 
-        # IMPORTANT: Publish the message
-        self.status_publisher.publish(message)
+        return message
+
+
+    def publish_status(self):
+
+        message = self.build_robot_status()
+
+        if message is not None:
+
+            self.status_publisher.publish(message)
+
+
+    def get_robot_status_callback(
+        self,
+        request,
+        response
+    ):
+
+        robot_status = self.build_robot_status()
+
+        # Check whether robot data is available
+        if robot_status is None:
+
+            response.success = False
+
+            response.message = (
+                'Robot position is not available yet'
+            )
+
+            return response
+
+        # Read the current destination
+        goal_x = self.get_parameter('goal_x').value
+        goal_y = self.get_parameter('goal_y').value
+
+        # Calculate remaining distance
+        dx = goal_x - robot_status.x
+        dy = goal_y - robot_status.y
+
+        distance = math.hypot(dx, dy)
+
+        # Construct the service response
+        response.success = True
+
+        response.message = (
+            'Robot status retrieved successfully'
+        )
+
+        response.robot_status = robot_status
+
+        response.goal_x = float(goal_x)
+        response.goal_y = float(goal_y)
+
+        response.distance_remaining = float(distance)
+
+        response.goal_reached = self.goal_reached
+
+        self.get_logger().info(
+            'Robot status service called'
+        )
+
+        return response
+
 
 
 

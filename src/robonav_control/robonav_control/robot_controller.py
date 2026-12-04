@@ -19,6 +19,9 @@ from robonav_control.navigation import calculate_navigation
 
 from robonav_interfaces.srv import GetRobotStatus
 
+from rclpy.action import ActionServer, GoalResponse
+from robonav_interfaces.action import NavigateToGoal
+
 
 class RobotController(Node):
 
@@ -51,6 +54,14 @@ class RobotController(Node):
         self.current_pose = None
         
         self.goal_reached = False
+        
+        self.navigation_action_server = ActionServer(
+            self,
+            NavigateToGoal,
+            '/navigate_to_goal',
+            execute_callback=self.execute_navigation_callback,
+            goal_callback=self.goal_callback
+        )
         
         
         self.status_service = self.create_service(
@@ -447,6 +458,113 @@ class RobotController(Node):
 
         return response
 
+
+
+    def goal_callback(self, goal_request):
+
+        target_x = goal_request.target_x
+        target_y = goal_request.target_y
+
+        self.get_logger().info(
+            f'Navigation goal received: '
+            f'({target_x}, {target_y})'
+        )
+
+        # Validate numerical values
+        if (
+            not math.isfinite(target_x)
+            or not math.isfinite(target_y)
+        ):
+            self.get_logger().warning(
+                'Goal rejected: Invalid coordinates'
+            )
+
+            return GoalResponse.REJECT
+
+        # Validate simulator boundaries
+        if not (
+            0.5 <= target_x <= 10.5
+            and 0.5 <= target_y <= 10.5
+        ):
+            self.get_logger().warning(
+                'Goal rejected: Outside navigation boundaries'
+            )
+
+            return GoalResponse.REJECT
+
+        # Check whether robot position is available
+        if self.current_pose is None:
+
+            self.get_logger().warning(
+                'Goal rejected: Robot pose unavailable'
+            )
+
+            return GoalResponse.REJECT
+
+        # Prevent conflict with previous navigation mode
+        if self.get_parameter('enabled').value:
+
+            self.get_logger().warning(
+                'Goal rejected: Disable parameter-based '
+                'navigation first'
+            )
+
+            return GoalResponse.REJECT
+
+        self.get_logger().info(
+            'Navigation goal accepted'
+        )
+
+        return GoalResponse.ACCEPT
+
+
+
+    def execute_navigation_callback(self, goal_handle):
+
+        # Retrieve the requested destination
+        target_x = goal_handle.request.target_x
+        target_y = goal_handle.request.target_y
+
+        self.get_logger().info(
+            f'Executing navigation goal: '
+            f'({target_x}, {target_y})'
+        )
+
+        # Create an action result
+        result = NavigateToGoal.Result()
+
+        result.success = False
+
+        result.message = (
+            'Goal accepted, but action-based '
+            'navigation is not implemented yet'
+        )
+
+        if self.current_pose is not None:
+
+            result.final_x = float(
+                self.current_pose.x
+            )
+
+            result.final_y = float(
+                self.current_pose.y
+            )
+
+            result.distance_remaining = math.hypot(
+                target_x - result.final_x,
+                target_y - result.final_y
+            )
+
+        else:
+
+            result.final_x = float('nan')
+            result.final_y = float('nan')
+            result.distance_remaining = float('nan')
+
+        # Navigation is not connected yet
+        goal_handle.abort()
+
+        return result
 
 def main(args=None):
 
